@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ALPHA 統合スケジューラー</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=Bebas+Neue&display=swap');
+        :root {
+            --bg: #faf8f5; --sur: #fff; --bdr: #e0dbd3; --txt: #1a1814; --acc: #c8401a;
+            --study: #1a3a6e; --rev: #e8961a;
+        }
+        body { font-family: 'Noto Sans JP', sans-serif; background: var(--bg); color: var(--txt); margin: 0; padding: 15px; }
+        .app { max-width: 500px; margin: 0 auto; }
+        
+        /* ヘッダー */
+        .hdr { border-bottom: 3px solid var(--txt); margin-bottom: 15px; padding-bottom: 5px; }
+        .htitle { font-family: 'Bebas Neue', sans-serif; font-size: 28px; letter-spacing: 2px; }
+        .htitle span { color: var(--acc); }
+
+        /* スケジューラー入力 */
+        .card { background: var(--sur); padding: 20px; border-radius: 12px; border: 1px solid var(--bdr); box-shadow: 0 4px 10px rgba(0,0,0,0.05); }
+        h2 { font-size: 1rem; margin: 0 0 15px; display: flex; align-items: center; gap: 8px; }
+        h2::before { content: ''; width: 4px; height: 1.2rem; background: var(--acc); display: block; }
+        
+        .input-group { display: flex; gap: 8px; margin-bottom: 10px; }
+        input { padding: 12px; border: 1px solid var(--bdr); border-radius: 8px; font-size: 16px; outline: none; }
+        input[type="text"] { flex: 2; }
+        input[type="number"] { flex: 1; }
+        .add-btn { background: var(--acc); color: white; border: none; padding: 15px; border-radius: 8px; font-weight: bold; width: 100%; font-size: 16px; cursor: pointer; }
+
+        /* 今日のスケジュール表示 */
+        .sched-area { margin-top: 20px; }
+        .slot { 
+            padding: 10px; margin-bottom: 8px; border-radius: 8px; border-left: 5px solid var(--study); 
+            background: #f0f4f8; display: flex; justify-content: space-between; align-items: center;
+        }
+        .slot-info { font-weight: bold; font-size: 14px; }
+        .slot-time { font-size: 11px; color: #666; }
+
+        /* 統合案内 */
+        .info-tag { font-size: 10px; color: var(--acc); font-weight: bold; text-align: center; margin-top: 15px; display: block; }
+        .reset-btn { display: block; margin: 30px auto; background: none; border: none; color: #999; font-size: 11px; text-decoration: underline; }
+    </style>
+</head>
+<body>
+
+<div class="app">
+    <div class="hdr">
+        <div class="htitle">ALPHA <span>SCHEDULER</span></div>
+    </div>
+
+    <div class="card">
+        <h2>今日の学習を投入</h2>
+        <div class="input-group">
+            <input type="text" id="taskName" placeholder="学習内容">
+            <input type="number" id="taskMin" value="60">
+        </div>
+        <button class="add-btn" onclick="processAlpha()">スケジュール生成 & 復習予約</button>
+        
+        <span class="info-tag">※復習はALPHAのTODOリストへ自動同期されます</span>
+
+        <div class="sched-area" id="todayList">
+            </div>
+    </div>
+
+    <button class="reset-btn" onclick="clearData()">データをリセット</button>
+</div>
+
+<script>
+    // ALPHA TODOと共通のキーを使用
+    const TODO_KEY = 'todo-items'; 
+    const SCHED_KEY = 'alpha-today-sched';
+
+    let mySchedule = JSON.parse(localStorage.getItem(SCHED_KEY) || '[]');
+
+    function processAlpha() {
+        const name = document.getElementById('taskName').value;
+        const min = parseInt(document.getElementById('taskMin').value);
+        if(!name) return;
+
+        // --- 1. 当日のスケジュール作成 ---
+        let startTime = 540; // 朝09:00開始
+        if(mySchedule.length > 0) {
+            startTime = mySchedule[mySchedule.length - 1].end + 10; // 10分休憩
+        }
+        const newSched = { name, start: startTime, end: startTime + min };
+        mySchedule.push(newSched);
+        localStorage.setItem(SCHED_KEY, JSON.stringify(mySchedule));
+
+        // --- 2. 復習タスクをALPHA TODOへ送る ---
+        let alphaTodos = JSON.parse(localStorage.getItem(TODO_KEY) || '[]');
+        
+        const reviewIntervals = [
+            { label: '当日', days: 0, min: 15 },
+            { label: '翌日', days: 1, min: 15 },
+            { label: '3日後', days: 3, min: 30 },
+            { label: '7日後', days: 7, min: 30 },
+            { label: '30日後', days: 30, min: 30 }
+        ];
+
+        const baseDate = new Date();
+        reviewIntervals.forEach(inv => {
+            const targetDate = new Date();
+            targetDate.setDate(baseDate.getDate() + inv.days);
+            const dateStr = `${targetDate.getFullYear()}-${String(targetDate.getMonth()+1).padStart(2,'0')}-${String(targetDate.getDate()).padStart(2,'0')}`;
+            
+            alphaTodos.push({
+                id: Date.now() + Math.random(),
+                text: `【${inv.label}】${name}`,
+                date: dateStr,
+                done: false,
+                duration: inv.min
+            });
+        });
+
+        localStorage.setItem(TODO_KEY, JSON.stringify(alphaTodos));
+
+        // UI更新
+        document.getElementById('taskName').value = "";
+        render();
+        alert("本学習を追加し、未来の復習をALPHA TODOへ予約しました！");
+    }
+
+    function render() {
+        const list = document.getElementById('todayList');
+        list.innerHTML = "";
+        mySchedule.forEach(s => {
+            const h = Math.floor(s.start / 60);
+            const m = s.start % 60;
+            list.innerHTML += `
+                <div class="slot">
+                    <div class="slot-info">${s.name}</div>
+                    <div class="slot-time">${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')} 〜 (${s.end - s.start}分)</div>
+                </div>
+            `;
+        });
+    }
+
+    function clearData() {
+        if(confirm("スケジュールをリセットしますか？(TODOはALPHA側で消去してください)")) {
+            mySchedule = [];
+            localStorage.removeItem(SCHED_KEY);
+            render();
+        }
+    }
+
+    render();
+</script>
+</body>
+</html>
